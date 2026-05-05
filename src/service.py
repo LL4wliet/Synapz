@@ -12,7 +12,7 @@ def process_input(text: str) -> list[dict]:
 
     existing = get_neighbors(text)
     if len(existing) >= config.MAX_EDGES_PER_NODE:
-        return existing
+        return [{"text": n["text"], "type": n["rel"], "strength": n["strength"]} for n in existing]
 
     concepts = generate_related_concepts(text)
     results = []

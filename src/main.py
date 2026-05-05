@@ -33,6 +33,8 @@ def main():
         except KeyboardInterrupt:
             print("\nGoodbye.")
             break
+        except Exception as e:
+            print(f"Unexpected error: {e}\n")
 
 
 if __name__ == "__main__":

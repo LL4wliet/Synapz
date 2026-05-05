@@ -74,4 +74,6 @@ def test_process_input_skips_ai_when_node_at_max_edges(mocker):
     from service import process_input
     result = process_input("Black holes")
     mock_ai.assert_not_called()
-    assert result == existing
+    assert len(result) == 5
+    assert all("type" in r for r in result)
+    assert all("rel" not in r for r in result)
