@@ -2,6 +2,7 @@ from neo4j import GraphDatabase
 import config
 
 _driver = None
+_ALLOWED_REL_TYPES = {"RELATES_TO", "CAUSES", "ANALOGY", "CONTRADICTS"}
 
 
 def get_driver():
@@ -53,6 +54,8 @@ def _find_node_tx(tx, text):
 def create_relationship(
     text_a: str, text_b: str, rel_type: str, strength: float, source: str = "ai"
 ) -> None:
+    if rel_type not in _ALLOWED_REL_TYPES:
+        raise ValueError(f"Invalid relationship type: {rel_type}")
     with get_driver().session() as session:
         session.execute_write(_create_rel_tx, text_a, text_b, rel_type, strength, source)
 

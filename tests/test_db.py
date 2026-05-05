@@ -53,6 +53,12 @@ def test_create_relationship_calls_execute_write(mock_driver):
     session.execute_write.assert_called_once()
 
 
+def test_create_relationship_rejects_invalid_type(mock_driver):
+    from db import create_relationship
+    with pytest.raises(ValueError):
+        create_relationship("Black holes", "Event horizon", "INVALID_TYPE", 0.8)
+
+
 def test_get_neighbors_returns_list(mock_driver):
     session = _session(mock_driver)
     session.execute_read.return_value = [
