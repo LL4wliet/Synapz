@@ -44,3 +44,13 @@ def test_generate_passes_input_text_in_prompt(mock_openai):
     call_kwargs = mock_openai.chat.completions.create.call_args[1]
     messages = call_kwargs["messages"]
     assert "Black holes" in messages[0]["content"]
+
+
+def test_generate_uses_correct_model_and_format(mock_openai):
+    mock_openai.chat.completions.create.return_value = _fake_response([])
+    from ai import generate_related_concepts
+    generate_related_concepts("test")
+    call_kwargs = mock_openai.chat.completions.create.call_args[1]
+    assert call_kwargs["model"] == "gpt-4o-mini"
+    assert call_kwargs["response_format"] == {"type": "json_object"}
+    assert call_kwargs["temperature"] == 0.3

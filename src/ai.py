@@ -22,17 +22,23 @@ Output format:
 def get_client() -> OpenAI:
     global _client
     if _client is None:
+        if not config.OPENAI_API_KEY:
+            raise ValueError("OPENAI_API_KEY not set in .env")
         _client = OpenAI(api_key=config.OPENAI_API_KEY)
     return _client
 
 
 def generate_related_concepts(text: str) -> list[dict]:
-    prompt = _PROMPT.format(n=config.MAX_RELATED, text=text)
+    safe_text = text.replace("{", "{{").replace("}", "}}")
+    prompt = _PROMPT.format(n=config.MAX_RELATED, text=safe_text)
     response = get_client().chat.completions.create(
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
         temperature=0.3,
     )
-    data = json.loads(response.choices[0].message.content)
+    try:
+        data = json.loads(response.choices[0].message.content)
+    except json.JSONDecodeError:
+        return []
     return data.get("concepts", [])
