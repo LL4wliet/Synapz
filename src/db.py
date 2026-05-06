@@ -228,3 +228,35 @@ def _update_confidence_tx(tx, text, value):
         text=text,
         value=value,
     )
+
+
+def create_contradiction(text_a: str, text_b: str) -> None:
+    with get_driver().session() as session:
+        session.execute_write(_create_contradiction_tx, text_a, text_b)
+
+
+def _create_contradiction_tx(tx, text_a, text_b):
+    tx.run(
+        "MATCH (a:Idea {text: $a}), (b:Idea {text: $b}) "
+        "MERGE (a)-[:CONTRADICTS]->(b) "
+        "MERGE (b)-[:CONTRADICTS]->(a)",
+        a=text_a,
+        b=text_b,
+    )
+
+
+def get_node_confidence(text: str) -> float:
+    with get_driver().session() as session:
+        result = session.execute_read(_get_node_confidence_tx, text)
+        return result if result is not None else 0.0
+
+
+def _get_node_confidence_tx(tx, text):
+    result = tx.run(
+        "MATCH (n:Idea {text: $text}) RETURN n.confidence AS confidence",
+        text=text,
+    )
+    record = result.single()
+    if record and record["confidence"] is not None:
+        return float(record["confidence"])
+    return 0.0

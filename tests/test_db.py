@@ -146,3 +146,24 @@ def test_update_confidence_calls_execute_write(mock_driver):
     from db import update_confidence
     update_confidence("Black holes", 0.85)
     session.execute_write.assert_called_once()
+
+
+def test_create_contradiction_calls_execute_write(mock_driver):
+    session = _session(mock_driver)
+    from db import create_contradiction
+    create_contradiction("Black holes", "Event horizon")
+    session.execute_write.assert_called_once()
+
+
+def test_get_node_confidence_returns_float(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = 0.85
+    from db import get_node_confidence
+    assert get_node_confidence("Black holes") == 0.85
+
+
+def test_get_node_confidence_returns_zero_when_missing(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = None
+    from db import get_node_confidence
+    assert get_node_confidence("nonexistent") == 0.0
