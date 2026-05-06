@@ -14,6 +14,9 @@ def mock_deps(mocker):
     mocker.patch("service.update_expansion_score")
     mocker.patch("service.get_neighbor_confidences", return_value=[0.8, 0.9])
     mocker.patch("service.update_confidence")
+    mocker.patch("service.detect_contradictions", return_value=[])
+    mocker.patch("service.create_contradiction")
+    mocker.patch("service.get_node_confidence", return_value=0.9)
     mocker.patch(
         "service.generate_related_concepts",
         return_value=[
@@ -283,3 +286,47 @@ def test_process_input_does_not_call_update_confidence_on_early_exit(mocker):
     from service import process_input
     process_input("Black holes")
     mock_update_conf.assert_not_called()
+
+
+def test_process_input_calls_detect_contradictions(mocker):
+    mock_detect = mocker.patch("service.detect_contradictions", return_value=[])
+    from service import process_input
+    process_input("Black holes")
+    mock_detect.assert_called_once()
+    args = mock_detect.call_args[0]
+    assert args[0] == "Black holes"
+
+
+def test_process_input_creates_contradiction_for_pair(mocker):
+    mocker.patch(
+        "service.detect_contradictions",
+        return_value=[("Event horizon", "Singularity")],
+    )
+    mock_create_contra = mocker.patch("service.create_contradiction")
+    from service import process_input
+    process_input("Black holes")
+    mock_create_contra.assert_called_once_with("Event horizon", "Singularity")
+
+
+def test_process_input_skips_contradiction_below_threshold(mocker):
+    mocker.patch(
+        "service.detect_contradictions",
+        return_value=[("Event horizon", "Singularity")],
+    )
+    mocker.patch("service.get_neighbor_confidences", return_value=[])
+    mocker.patch("service.get_node_confidence", return_value=0.5)
+    mock_create_contra = mocker.patch("service.create_contradiction")
+    from service import process_input
+    process_input("Black holes")
+    mock_create_contra.assert_not_called()
+
+
+def test_process_input_no_contradiction_detection_on_early_exit(mocker):
+    mocker.patch(
+        "service.validate_concepts",
+        return_value={"accepted": [], "rejected": [{"text": "x", "reason": "irrelevant"}]},
+    )
+    mock_detect = mocker.patch("service.detect_contradictions", return_value=[])
+    from service import process_input
+    process_input("Black holes")
+    mock_detect.assert_not_called()

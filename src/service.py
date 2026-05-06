@@ -8,8 +8,9 @@ from db import (
     save_embedding, get_embedding,
     increment_usage, get_connectivity, update_expansion_score,
     get_neighbor_confidences, update_confidence,
+    create_contradiction, get_node_confidence,
 )
-from ai import generate_related_concepts, validate_concepts, embed, _cosine_similarity
+from ai import generate_related_concepts, validate_concepts, embed, _cosine_similarity, detect_contradictions
 import config
 
 _logger = logging.getLogger(__name__)
@@ -228,6 +229,18 @@ def process_input(text: str) -> list[dict]:
     seed_score = compute_expansion_score(final_seed_conf, seed_usage, seed_connectivity)
     update_expansion_score(text, seed_score)
     _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
+
+    # Step 11: Contradiction detection
+    candidate_texts = [c["text"] for c, _ in accepted_so_far]
+    existing_texts = [n["text"] for n in existing] + [text]
+    contradiction_pairs = detect_contradictions(text, candidate_texts, existing_texts)
+
+    for a, b in contradiction_pairs:
+        a_conf = confidence_updates[a][0] if a in confidence_updates else get_node_confidence(a)
+        b_conf = confidence_updates[b][0] if b in confidence_updates else get_node_confidence(b)
+        if a_conf >= 0.7 and b_conf >= 0.7:
+            create_contradiction(a, b)
+            _logger.info(f"CONTRADICTION: '{a}' ↔ '{b}'")
 
     _log_metrics(
         generated_count, validated_count, accepted_count,
