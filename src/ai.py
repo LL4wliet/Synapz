@@ -22,6 +22,20 @@ Input: "{text}"
 Output format:
 {{"concepts": [{{"text": "concept name", "type": "concept|claim|question", "strength": 0.0}}]}}"""
 
+_VALIDATE_PROMPT = """You are a knowledge quality filter.
+
+Seed concept: "{seed}"
+
+For each candidate below, determine:
+1. Is it directly relevant to the seed (not loosely associated)?
+2. Is it specific (reject vague words: things, stuff, impact, aspects, factors)?
+
+Return ONLY valid JSON:
+{{"results": [{{"text": "...", "valid": true, "confidence": 0.0, "reason": "vague|irrelevant|"}}]}}
+
+Candidates:
+{candidates}"""
+
 
 def get_client() -> OpenAI:
     global _client
@@ -67,3 +81,37 @@ def generate_related_concepts(text: str) -> list[dict]:
     except json.JSONDecodeError:
         return []
     return data.get("concepts", [])
+
+
+def validate_concepts(seed: str, candidates: list[dict]) -> dict:
+    if not candidates:
+        return {"accepted": [], "rejected": []}
+
+    safe_seed = seed.replace("{", "{{").replace("}", "}}")
+    candidates_text = "\n".join(f"- {c['text']}" for c in candidates)
+    prompt = _VALIDATE_PROMPT.format(seed=safe_seed, candidates=candidates_text)
+
+    response = get_client().chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+        temperature=0.1,
+    )
+    try:
+        data = json.loads(response.choices[0].message.content)
+    except json.JSONDecodeError:
+        return {"accepted": [], "rejected": []}
+
+    candidate_map = {c["text"]: c for c in candidates}
+    accepted, rejected = [], []
+
+    for r in data.get("results", []):
+        original = candidate_map.get(r.get("text", ""))
+        if not original:
+            continue
+        if r.get("valid", False):
+            accepted.append({**original, "confidence": float(r.get("confidence", 0.7))})
+        else:
+            rejected.append({"text": r["text"], "reason": r.get("reason", "irrelevant")})
+
+    return {"accepted": accepted, "rejected": rejected}

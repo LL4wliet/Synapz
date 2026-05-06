@@ -101,3 +101,55 @@ def test_embed_returns_empty_for_empty_input(mock_openai):
     from ai import embed
     assert embed([]) == []
     mock_openai.embeddings.create.assert_not_called()
+
+
+def _fake_validate_response(results: list[dict]):
+    import json
+    content = json.dumps({"results": results})
+    mock_resp = MagicMock()
+    mock_resp.choices[0].message.content = content
+    return mock_resp
+
+
+def test_validate_concepts_returns_accepted_and_rejected(mock_openai):
+    mock_openai.chat.completions.create.return_value = _fake_validate_response([
+        {"text": "Event horizon", "valid": True,  "confidence": 0.9, "reason": ""},
+        {"text": "impact",        "valid": False, "confidence": 0.0, "reason": "vague"},
+    ])
+    from ai import validate_concepts
+    result = validate_concepts("Black holes", [
+        {"text": "Event horizon", "type": "concept", "strength": 0.9},
+        {"text": "impact",        "type": "concept", "strength": 0.7},
+    ])
+    assert len(result["accepted"]) == 1
+    assert result["accepted"][0]["text"] == "Event horizon"
+    assert result["accepted"][0]["confidence"] == 0.9
+    assert len(result["rejected"]) == 1
+    assert result["rejected"][0]["reason"] == "vague"
+
+
+def test_validate_concepts_returns_empty_for_empty_input(mock_openai):
+    from ai import validate_concepts
+    result = validate_concepts("test", [])
+    assert result == {"accepted": [], "rejected": []}
+    mock_openai.chat.completions.create.assert_not_called()
+
+
+def test_validate_concepts_handles_json_error(mock_openai):
+    mock_openai.chat.completions.create.return_value.choices[0].message.content = "not json"
+    from ai import validate_concepts
+    result = validate_concepts("test", [{"text": "x", "type": "concept", "strength": 0.8}])
+    assert result == {"accepted": [], "rejected": []}
+
+
+def test_validate_concepts_preserves_original_strength(mock_openai):
+    mock_openai.chat.completions.create.return_value = _fake_validate_response([
+        {"text": "Event horizon", "valid": True, "confidence": 0.85, "reason": ""},
+    ])
+    from ai import validate_concepts
+    result = validate_concepts("Black holes", [
+        {"text": "Event horizon", "type": "concept", "strength": 0.72},
+    ])
+    accepted = result["accepted"][0]
+    assert accepted["strength"] == 0.72
+    assert accepted["confidence"] == 0.85
