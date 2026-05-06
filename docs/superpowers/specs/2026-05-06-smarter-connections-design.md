@@ -190,11 +190,13 @@ Tracked per `process_input` call, logged at Step 9:
 | `generated_count` | each concept from `generate_related_concepts` |
 | `validated_count` | each concept passing Step 2 basic filters |
 | `ai_rejected_count` | each concept rejected by `validate_concepts` (vague or irrelevant) |
-| `accepted_count` | each concept stored in Step 8 |
+| `accepted_count` | each concept stored in Step 8 (includes warn_similar) |
 | `rejected_duplicate_count` | sim > SIMILARITY_REJECT |
-| `warn_similar_count` | SIMILARITY_WARN < sim ≤ SIMILARITY_REJECT |
+| `warn_similar_count` | SIMILARITY_WARN < sim ≤ SIMILARITY_REJECT (subset of accepted_count) |
 
-Invariant: `validated_count = accepted_count + rejected_duplicate_count + warn_similar_count + ai_rejected_count`
+Invariant: `validated_count = accepted_count + rejected_duplicate_count + ai_rejected_count`
+
+Note: `warn_similar_count` is a diagnostic sub-counter of `accepted_count`, not a separate category. `accepted_count = accepted_clean + warn_similar_count`.
 
 ---
 
