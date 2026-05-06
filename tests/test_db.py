@@ -150,9 +150,14 @@ def test_update_confidence_calls_execute_write(mock_driver):
 
 def test_create_contradiction_calls_execute_write(mock_driver):
     session = _session(mock_driver)
-    from db import create_contradiction
+    from db import create_contradiction, _create_contradiction_tx
     create_contradiction("Black holes", "Event horizon")
     session.execute_write.assert_called_once()
+    mock_tx = MagicMock()
+    _create_contradiction_tx(mock_tx, "Black holes", "Event horizon")
+    cypher = mock_tx.run.call_args[0][0]
+    assert "MERGE (a)-[:CONTRADICTS]->(b)" in cypher
+    assert "MERGE (b)-[:CONTRADICTS]->(a)" in cypher
 
 
 def test_get_node_confidence_returns_float(mock_driver):
