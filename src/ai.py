@@ -1,4 +1,5 @@
 import json
+from math import sqrt
 from openai import OpenAI
 import config
 
@@ -26,6 +27,13 @@ def get_client() -> OpenAI:
             raise ValueError("OPENAI_API_KEY not set in .env")
         _client = OpenAI(api_key=config.OPENAI_API_KEY)
     return _client
+
+
+def _cosine_similarity(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sqrt(sum(x * x for x in a))
+    nb = sqrt(sum(y * y for y in b))
+    return 0.0 if na == 0 or nb == 0 else dot / (na * nb)
 
 
 def generate_related_concepts(text: str) -> list[dict]:

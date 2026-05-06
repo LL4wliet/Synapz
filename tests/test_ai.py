@@ -54,3 +54,28 @@ def test_generate_uses_correct_model_and_format(mock_openai):
     assert call_kwargs["model"] == "gpt-4o-mini"
     assert call_kwargs["response_format"] == {"type": "json_object"}
     assert call_kwargs["temperature"] == 0.3
+
+
+def test_cosine_similarity_identical_vectors():
+    from ai import _cosine_similarity
+    v = [1.0, 0.0, 0.0]
+    assert abs(_cosine_similarity(v, v) - 1.0) < 1e-9
+
+
+def test_cosine_similarity_orthogonal_vectors():
+    from ai import _cosine_similarity
+    a = [1.0, 0.0]
+    b = [0.0, 1.0]
+    assert abs(_cosine_similarity(a, b)) < 1e-9
+
+
+def test_cosine_similarity_zero_vector_returns_zero():
+    from ai import _cosine_similarity
+    assert _cosine_similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
+
+
+def test_cosine_similarity_known_value():
+    from ai import _cosine_similarity
+    # [1,1] vs [1,0] → cos(45°) ≈ 0.7071
+    result = _cosine_similarity([1.0, 1.0], [1.0, 0.0])
+    assert abs(result - 0.7071) < 0.001
