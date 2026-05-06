@@ -196,7 +196,7 @@ def test_detect_contradictions_deduplicates_pairs(mock_openai):
     mock_openai.chat.completions.create.return_value.choices[0].message.content = json.dumps(
         {"pairs": [
             {"a": "Event horizon", "b": "Singularity"},
-            {"a": "Event horizon", "b": "Singularity"},
+            {"a": "Singularity", "b": "Event horizon"},
         ]}
     )
     from ai import detect_contradictions
