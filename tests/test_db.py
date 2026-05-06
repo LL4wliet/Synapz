@@ -98,3 +98,36 @@ def test_create_node_accepts_validated_at_and_version(mock_driver):
         validated_at="2026-05-06T12:00:00Z", validator_version="v1",
     )
     session.execute_write.assert_called_once()
+
+
+def test_increment_usage_returns_updated_count(mock_driver):
+    session = _session(mock_driver)
+    session.execute_write.return_value = 3
+    from db import increment_usage
+    assert increment_usage("Black holes") == 3
+
+
+def test_get_connectivity_returns_count(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = 5
+    from db import get_connectivity
+    assert get_connectivity("Black holes") == 5
+
+
+def test_update_expansion_score_calls_execute_write(mock_driver):
+    session = _session(mock_driver)
+    from db import update_expansion_score
+    update_expansion_score("Black holes", 1.23)
+    session.execute_write.assert_called_once()
+
+
+def test_get_top_nodes_returns_sorted_list(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = [
+        {"text": "A", "expansion_score": 2.0, "usage_count": 3, "confidence": 0.9},
+        {"text": "B", "expansion_score": 1.0, "usage_count": 1, "confidence": 0.7},
+    ]
+    from db import get_top_nodes
+    result = get_top_nodes(5)
+    assert len(result) == 2
+    assert result[0]["text"] == "A"

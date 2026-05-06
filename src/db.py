@@ -42,7 +42,8 @@ def _create_node_tx(tx, text, node_type, confidence, source, validated_at, valid
         "MERGE (n:Idea {text: $text}) "
         "ON CREATE SET n.type = $type, n.confidence = $confidence, "
         "n.source = $source, n.created_at = timestamp(), "
-        "n.validated_at = $validated_at, n.validator_version = $validator_version",
+        "n.validated_at = $validated_at, n.validator_version = $validator_version, "
+        "n.usage_count = 0, n.expansion_score = 0.0",
         text=text,
         type=node_type,
         confidence=confidence,
@@ -130,3 +131,72 @@ def _get_embedding_tx(tx, text):
             return None
         return emb
     return None
+
+
+def increment_usage(text: str) -> int:
+    with get_driver().session() as session:
+        return session.execute_write(_increment_usage_tx, text)
+
+
+def _increment_usage_tx(tx, text):
+    result = tx.run(
+        "MATCH (n:Idea {text: $text}) "
+        "SET n.usage_count = coalesce(n.usage_count, 0) + 1 "
+        "RETURN n.usage_count AS usage_count",
+        text=text,
+    )
+    record = result.single()
+    return int(record["usage_count"]) if record else 0
+
+
+def get_connectivity(text: str) -> int:
+    with get_driver().session() as session:
+        return session.execute_read(_get_connectivity_tx, text)
+
+
+def _get_connectivity_tx(tx, text):
+    result = tx.run(
+        "MATCH (n:Idea {text: $text})-[r]-() "
+        "RETURN count(r) AS connectivity",
+        text=text,
+    )
+    record = result.single()
+    return int(record["connectivity"]) if record else 0
+
+
+def update_expansion_score(text: str, score: float) -> None:
+    with get_driver().session() as session:
+        session.execute_write(_update_expansion_score_tx, text, score)
+
+
+def _update_expansion_score_tx(tx, text, score):
+    tx.run(
+        "MATCH (n:Idea {text: $text}) SET n.expansion_score = $score",
+        text=text,
+        score=score,
+    )
+
+
+def get_top_nodes(limit: int) -> list[dict]:
+    with get_driver().session() as session:
+        return session.execute_read(_get_top_nodes_tx, limit)
+
+
+def _get_top_nodes_tx(tx, limit):
+    result = tx.run(
+        "MATCH (n:Idea) "
+        "RETURN n.text AS text, n.expansion_score AS expansion_score, "
+        "n.usage_count AS usage_count, n.confidence AS confidence "
+        "ORDER BY n.expansion_score DESC "
+        "LIMIT $limit",
+        limit=limit,
+    )
+    return [
+        {
+            "text": r["text"],
+            "expansion_score": float(r["expansion_score"] or 0.0),
+            "usage_count": int(r["usage_count"] or 0),
+            "confidence": float(r["confidence"] or 0.0),
+        }
+        for r in result
+    ]
