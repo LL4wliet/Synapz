@@ -231,9 +231,9 @@ def process_input(text: str) -> list[dict]:
     _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
 
     # Step 11: Contradiction detection
-    candidate_texts = [c["text"] for c, _ in accepted_so_far]
+    accepted_texts = [c["text"] for c, _ in accepted_so_far]
     existing_texts = [n["text"] for n in existing] + [text]
-    contradiction_pairs = detect_contradictions(text, candidate_texts, existing_texts)
+    contradiction_pairs = detect_contradictions(text, accepted_texts, existing_texts)
 
     for a, b in contradiction_pairs:
         a_conf = confidence_updates[a][0] if a in confidence_updates else get_node_confidence(a)
