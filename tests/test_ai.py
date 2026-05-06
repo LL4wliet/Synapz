@@ -79,3 +79,25 @@ def test_cosine_similarity_known_value():
     # [1,1] vs [1,0] → cos(45°) ≈ 0.7071
     result = _cosine_similarity([1.0, 1.0], [1.0, 0.0])
     assert abs(result - 0.7071) < 0.001
+
+
+def test_embed_returns_list_of_embeddings(mock_openai):
+    mock_openai.embeddings.create.return_value.data = [
+        MagicMock(embedding=[0.1, 0.2]),
+        MagicMock(embedding=[0.3, 0.4]),
+    ]
+    from ai import embed
+    result = embed(["Black holes", "Event horizon"])
+    assert result == [[0.1, 0.2], [0.3, 0.4]]
+
+
+def test_embed_returns_empty_on_api_error(mock_openai):
+    mock_openai.embeddings.create.side_effect = Exception("API error")
+    from ai import embed
+    assert embed(["test"]) == []
+
+
+def test_embed_returns_empty_for_empty_input(mock_openai):
+    from ai import embed
+    assert embed([]) == []
+    mock_openai.embeddings.create.assert_not_called()

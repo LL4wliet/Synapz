@@ -1,7 +1,10 @@
 import json
+import logging
 from math import sqrt
 from openai import OpenAI
 import config
+
+_logger = logging.getLogger(__name__)
 
 _client = None
 
@@ -34,6 +37,20 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     na = sqrt(sum(x * x for x in a))
     nb = sqrt(sum(y * y for y in b))
     return 0.0 if na == 0 or nb == 0 else dot / (na * nb)
+
+
+def embed(texts: list[str]) -> list[list[float]]:
+    if not texts:
+        return []
+    try:
+        response = get_client().embeddings.create(
+            model=config.EMBEDDING_MODEL,
+            input=texts,
+        )
+        return [item.embedding for item in response.data]
+    except Exception as e:
+        _logger.error(f"EMBED_FAIL: {e}")
+        return []
 
 
 def generate_related_concepts(text: str) -> list[dict]:
