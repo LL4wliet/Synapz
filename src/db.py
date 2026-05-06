@@ -99,6 +99,8 @@ def _get_neighbors_tx(tx, text):
 
 
 def save_embedding(text: str, embedding: list[float]) -> None:
+    if not isinstance(embedding, list):
+        raise TypeError("embedding must be a list of floats")
     with get_driver().session() as session:
         session.execute_write(_save_embedding_tx, text, embedding)
 
@@ -122,4 +124,9 @@ def _get_embedding_tx(tx, text):
         text=text,
     )
     record = result.single()
-    return record["embedding"] if record and record["embedding"] is not None else None
+    if record and record["embedding"] is not None:
+        emb = record["embedding"]
+        if not isinstance(emb, list):
+            return None
+        return emb
+    return None
