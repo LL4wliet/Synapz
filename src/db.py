@@ -210,6 +210,7 @@ def get_neighbor_confidences(text: str) -> list[float]:
 def _get_neighbor_confidences_tx(tx, text):
     result = tx.run(
         "MATCH (n:Idea {text: $text})-[r]-(m) "
+        "WITH DISTINCT m "
         "RETURN m.confidence AS confidence",
         text=text,
     )

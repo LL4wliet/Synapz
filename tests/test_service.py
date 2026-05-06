@@ -272,3 +272,14 @@ def test_process_input_confidence_increases_with_high_confidence_neighbors(mocke
         node_text, new_conf = call[0]
         if node_text != "Black holes":
             assert new_conf == pytest.approx(min(1.0, 0.9 + 0.1 * 1.0))
+
+
+def test_process_input_does_not_call_update_confidence_on_early_exit(mocker):
+    mocker.patch(
+        "service.validate_concepts",
+        return_value={"accepted": [], "rejected": [{"text": "Event horizon", "reason": "irrelevant"}]},
+    )
+    mock_update_conf = mocker.patch("service.update_confidence")
+    from service import process_input
+    process_input("Black holes")
+    mock_update_conf.assert_not_called()

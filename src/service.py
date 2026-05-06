@@ -176,7 +176,7 @@ def process_input(text: str) -> list[dict]:
 
     accepted_count = len(accepted_so_far)
 
-    # Step 8: Store
+    # Step 8: Store nodes, embeddings, relationships
     validated_at = _utcnow_iso8601()
     for concept, emb_vec in accepted_so_far:
         create_node(
@@ -188,31 +188,46 @@ def process_input(text: str) -> list[dict]:
         save_embedding(concept["text"], emb_vec)
         create_relationship(text, concept["text"], "RELATES_TO", concept["strength"])
         _logger.info(f"STORED: '{concept['text']}'")
-        node_connectivity = get_connectivity(concept["text"])
-        node_score = compute_expansion_score(concept["confidence"], 0, node_connectivity)
-        update_expansion_score(concept["text"], node_score)
-        _logger.info(f"SCORE_UPDATE: node='{concept['text']}' score={node_score:.4f} connectivity={node_connectivity}")
 
-    seed_connectivity = get_connectivity(text)
-    seed_score = compute_expansion_score(config.SEED_CONFIDENCE, seed_usage, seed_connectivity)
-    update_expansion_score(text, seed_score)
-    _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
-
-    # Step 9: Dynamic confidence update
+    # Step 9: Dynamic confidence update (two-pass for determinism)
     nodes_to_update = [(text, config.SEED_CONFIDENCE)] + [
         (concept["text"], concept["confidence"]) for concept, _ in accepted_so_far
     ]
+    # Pass 1: compute all updates without writing (snapshot semantics)
+    confidence_updates: dict[str, tuple[float, int]] = {}  # node_text -> (new_conf, neighbor_count)
     for node_text, base_conf in nodes_to_update:
         neighbor_confidences = get_neighbor_confidences(node_text)
         if not neighbor_confidences:
             continue
         avg_conf = sum(neighbor_confidences) / len(neighbor_confidences)
         new_conf = min(1.0, base_conf + 0.1 * avg_conf)
+        confidence_updates[node_text] = (new_conf, len(neighbor_confidences))
+
+    # Pass 2: apply updates and log
+    for node_text, base_conf in nodes_to_update:
+        if node_text not in confidence_updates:
+            continue
+        new_conf, neighbor_count = confidence_updates[node_text]
         update_confidence(node_text, new_conf)
         _logger.info(
             f"CONF_UPDATE: node='{node_text}' old={base_conf:.4f} "
-            f"new={new_conf:.4f} neighbors={len(neighbor_confidences)}"
+            f"new={new_conf:.4f} neighbors={neighbor_count}"
         )
+
+    # Step 10: Expansion scores using post-confidence-update values
+    for concept, _ in accepted_so_far:
+        node_text = concept["text"]
+        final_conf = confidence_updates[node_text][0] if node_text in confidence_updates else concept["confidence"]
+        node_connectivity = get_connectivity(node_text)
+        node_score = compute_expansion_score(final_conf, 0, node_connectivity)
+        update_expansion_score(node_text, node_score)
+        _logger.info(f"SCORE_UPDATE: node='{node_text}' score={node_score:.4f} connectivity={node_connectivity}")
+
+    final_seed_conf = confidence_updates[text][0] if text in confidence_updates else config.SEED_CONFIDENCE
+    seed_connectivity = get_connectivity(text)
+    seed_score = compute_expansion_score(final_seed_conf, seed_usage, seed_connectivity)
+    update_expansion_score(text, seed_score)
+    _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
 
     _log_metrics(
         generated_count, validated_count, accepted_count,
