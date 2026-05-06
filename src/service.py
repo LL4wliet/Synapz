@@ -51,6 +51,7 @@ def process_input(text: str) -> list[dict]:
 
     validated_count = len(basic_filtered)
     if not basic_filtered:
+        _logger.info("EARLY_EXIT: 0 candidates after basic filter")
         _log_metrics(generated_count, validated_count, 0, 0, 0, 0)
         return []
 
@@ -83,9 +84,14 @@ def process_input(text: str) -> list[dict]:
     missing = [t for t in neighbor_texts if t not in neighbor_emb_map]
     if missing:
         missing_embs = embed(missing)
-        for t, emb_vec in zip(missing, missing_embs):
-            neighbor_emb_map[t] = emb_vec
-            save_embedding(t, emb_vec)
+        if missing_embs and len(missing_embs) == len(missing):
+            for t, emb_vec in zip(missing, missing_embs):
+                neighbor_emb_map[t] = emb_vec
+                save_embedding(t, emb_vec)
+        elif missing_embs:
+            _logger.warning(f"EMBED_FAIL: neighbor batch returned {len(missing_embs)}/{len(missing)} vectors")
+        else:
+            _logger.warning("EMBED_FAIL: neighbor batch returned no vectors")
 
     refs_texts: list[str] = list(neighbor_emb_map.keys())
     refs_embeddings: list[list[float]] = [neighbor_emb_map[t] for t in refs_texts]
@@ -98,6 +104,14 @@ def process_input(text: str) -> list[dict]:
         _logger.error("EMBED_FAIL: candidates")
         _log_metrics(generated_count, validated_count, 0, 0, 0, ai_rejected_count)
         return []
+
+    if len(candidate_embeddings) != len(accepted_by_ai):
+        _logger.warning(
+            f"EMBED_FAIL: expected {len(accepted_by_ai)} candidate vectors, "
+            f"got {len(candidate_embeddings)}"
+        )
+        # truncate to shortest to avoid silent drops
+        accepted_by_ai = accepted_by_ai[:len(candidate_embeddings)]
 
     valid_candidates, valid_embeddings = [], []
     for concept, emb_vec in zip(accepted_by_ai, candidate_embeddings):
