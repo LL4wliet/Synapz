@@ -36,6 +36,26 @@ Return ONLY valid JSON:
 Candidates:
 {candidates}"""
 
+_CONTRADICTION_PROMPT = """You are a strict logical evaluator.
+
+Determine if any of the candidate concepts directly CONTRADICT any of the existing concepts.
+
+Rules:
+- Only mark TRUE contradictions (not different topics, not loosely related)
+- Ignore vague or unrelated comparisons
+- Be conservative — only return clear contradictions
+
+Return ONLY valid JSON:
+{{"pairs": [{{"a": "candidate", "b": "existing"}}]}}
+
+Seed: "{seed}"
+
+Candidates:
+{candidates}
+
+Existing:
+{existing}"""
+
 
 def get_client() -> OpenAI:
     global _client
@@ -116,3 +136,46 @@ def validate_concepts(seed: str, candidates: list[dict]) -> dict:
             rejected.append({"text": r["text"], "reason": r.get("reason", "irrelevant")})
 
     return {"accepted": accepted, "rejected": rejected}
+
+
+def detect_contradictions(
+    seed: str, candidates: list[str], existing: list[str]
+) -> list[tuple[str, str]]:
+    if not candidates or not existing:
+        return []
+
+    safe_seed = seed.replace("{", "{{").replace("}", "}}")
+    candidates_text = "\n".join(f"- {c}" for c in candidates)
+    existing_text = "\n".join(f"- {e}" for e in existing)
+    prompt = _CONTRADICTION_PROMPT.format(
+        seed=safe_seed, candidates=candidates_text, existing=existing_text
+    )
+
+    response = get_client().chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+        temperature=0.0,
+    )
+    try:
+        data = json.loads(response.choices[0].message.content)
+    except json.JSONDecodeError as e:
+        _logger.error(f"CONTRADICTION_JSON_ERROR: {e}")
+        return []
+
+    all_texts = set(candidates) | set(existing)
+    seen: set[frozenset] = set()
+    result: list[tuple[str, str]] = []
+
+    for pair in data.get("pairs", []):
+        a = pair.get("a", "").strip()
+        b = pair.get("b", "").strip()
+        if a not in all_texts or b not in all_texts or a == b:
+            continue
+        key = frozenset([a, b])
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append((a, b))
+
+    return result

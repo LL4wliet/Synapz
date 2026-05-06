@@ -153,3 +153,56 @@ def test_validate_concepts_preserves_original_strength(mock_openai):
     accepted = result["accepted"][0]
     assert accepted["strength"] == 0.72
     assert accepted["confidence"] == 0.85
+
+
+def test_detect_contradictions_returns_pairs(mock_openai):
+    import json
+    mock_openai.chat.completions.create.return_value.choices[0].message.content = json.dumps(
+        {"pairs": [{"a": "Event horizon", "b": "Singularity"}]}
+    )
+    from ai import detect_contradictions
+    result = detect_contradictions(
+        "Black holes",
+        ["Event horizon"],
+        ["Singularity", "Time dilation"],
+    )
+    assert len(result) == 1
+    assert result[0] == ("Event horizon", "Singularity")
+
+
+def test_detect_contradictions_empty_candidates_returns_empty(mock_openai):
+    from ai import detect_contradictions
+    result = detect_contradictions("Black holes", [], ["Singularity"])
+    assert result == []
+    mock_openai.chat.completions.create.assert_not_called()
+
+
+def test_detect_contradictions_empty_existing_returns_empty(mock_openai):
+    from ai import detect_contradictions
+    result = detect_contradictions("Black holes", ["Event horizon"], [])
+    assert result == []
+    mock_openai.chat.completions.create.assert_not_called()
+
+
+def test_detect_contradictions_handles_json_error(mock_openai):
+    mock_openai.chat.completions.create.return_value.choices[0].message.content = "not json"
+    from ai import detect_contradictions
+    result = detect_contradictions("Black holes", ["Event horizon"], ["Singularity"])
+    assert result == []
+
+
+def test_detect_contradictions_deduplicates_pairs(mock_openai):
+    import json
+    mock_openai.chat.completions.create.return_value.choices[0].message.content = json.dumps(
+        {"pairs": [
+            {"a": "Event horizon", "b": "Singularity"},
+            {"a": "Event horizon", "b": "Singularity"},
+        ]}
+    )
+    from ai import detect_contradictions
+    result = detect_contradictions(
+        "Black holes",
+        ["Event horizon"],
+        ["Singularity"],
+    )
+    assert len(result) == 1
