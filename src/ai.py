@@ -99,14 +99,15 @@ def validate_concepts(seed: str, candidates: list[dict]) -> dict:
     )
     try:
         data = json.loads(response.choices[0].message.content)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as e:
+        _logger.error(f"VALIDATE_JSON_ERROR: {e}")
         return {"accepted": [], "rejected": []}
 
-    candidate_map = {c["text"]: c for c in candidates}
+    candidate_map = {c["text"].strip(): c for c in candidates}
     accepted, rejected = [], []
 
     for r in data.get("results", []):
-        original = candidate_map.get(r.get("text", ""))
+        original = candidate_map.get(r.get("text", "").strip())
         if not original:
             continue
         if r.get("valid", False):
