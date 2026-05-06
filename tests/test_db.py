@@ -131,3 +131,18 @@ def test_get_top_nodes_returns_sorted_list(mock_driver):
     result = get_top_nodes(5)
     assert len(result) == 2
     assert result[0]["text"] == "A"
+
+
+def test_get_neighbor_confidences_returns_list(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = [0.8, 0.9, 0.7]
+    from db import get_neighbor_confidences
+    result = get_neighbor_confidences("Black holes")
+    assert result == [0.8, 0.9, 0.7]
+
+
+def test_update_confidence_calls_execute_write(mock_driver):
+    session = _session(mock_driver)
+    from db import update_confidence
+    update_confidence("Black holes", 0.85)
+    session.execute_write.assert_called_once()

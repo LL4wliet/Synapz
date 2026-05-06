@@ -200,3 +200,30 @@ def _get_top_nodes_tx(tx, limit):
         }
         for r in result
     ]
+
+
+def get_neighbor_confidences(text: str) -> list[float]:
+    with get_driver().session() as session:
+        return session.execute_read(_get_neighbor_confidences_tx, text)
+
+
+def _get_neighbor_confidences_tx(tx, text):
+    result = tx.run(
+        "MATCH (n:Idea {text: $text})-[r]-(m) "
+        "RETURN m.confidence AS confidence",
+        text=text,
+    )
+    return [float(r["confidence"]) for r in result if r["confidence"] is not None]
+
+
+def update_confidence(text: str, value: float) -> None:
+    with get_driver().session() as session:
+        session.execute_write(_update_confidence_tx, text, value)
+
+
+def _update_confidence_tx(tx, text, value):
+    tx.run(
+        "MATCH (n:Idea {text: $text}) SET n.confidence = $value",
+        text=text,
+        value=value,
+    )
