@@ -23,20 +23,32 @@ def setup_constraints() -> None:
         )
 
 
-def create_node(text: str, node_type: str, confidence: float, source: str = "ai") -> None:
+def create_node(
+    text: str,
+    node_type: str,
+    confidence: float,
+    source: str = "ai",
+    validated_at: str | None = None,
+    validator_version: str | None = None,
+) -> None:
     with get_driver().session() as session:
-        session.execute_write(_create_node_tx, text, node_type, confidence, source)
+        session.execute_write(
+            _create_node_tx, text, node_type, confidence, source, validated_at, validator_version
+        )
 
 
-def _create_node_tx(tx, text, node_type, confidence, source):
+def _create_node_tx(tx, text, node_type, confidence, source, validated_at, validator_version):
     tx.run(
         "MERGE (n:Idea {text: $text}) "
         "ON CREATE SET n.type = $type, n.confidence = $confidence, "
-        "n.source = $source, n.created_at = timestamp()",
+        "n.source = $source, n.created_at = timestamp(), "
+        "n.validated_at = $validated_at, n.validator_version = $validator_version",
         text=text,
         type=node_type,
         confidence=confidence,
         source=source,
+        validated_at=validated_at,
+        validator_version=validator_version,
     )
 
 
@@ -84,3 +96,30 @@ def _get_neighbors_tx(tx, text):
         text=text,
     )
     return [{"text": r["text"], "rel": r["rel"], "strength": r["strength"]} for r in result]
+
+
+def save_embedding(text: str, embedding: list[float]) -> None:
+    with get_driver().session() as session:
+        session.execute_write(_save_embedding_tx, text, embedding)
+
+
+def _save_embedding_tx(tx, text, embedding):
+    tx.run(
+        "MATCH (n:Idea {text: $text}) SET n.embedding = $embedding",
+        text=text,
+        embedding=embedding,
+    )
+
+
+def get_embedding(text: str) -> list[float] | None:
+    with get_driver().session() as session:
+        return session.execute_read(_get_embedding_tx, text)
+
+
+def _get_embedding_tx(tx, text):
+    result = tx.run(
+        "MATCH (n:Idea {text: $text}) RETURN n.embedding AS embedding",
+        text=text,
+    )
+    record = result.single()
+    return record["embedding"] if record and record["embedding"] is not None else None

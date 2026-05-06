@@ -67,3 +67,34 @@ def test_get_neighbors_returns_list(mock_driver):
     from db import get_neighbors
     result = get_neighbors("Black holes")
     assert result == [{"text": "Event horizon", "rel": "RELATES_TO", "strength": 0.8}]
+
+
+def test_save_embedding_calls_execute_write(mock_driver):
+    session = _session(mock_driver)
+    from db import save_embedding
+    save_embedding("Black holes", [0.1, 0.2, 0.3])
+    session.execute_write.assert_called_once()
+
+
+def test_get_embedding_returns_none_when_missing(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = None
+    from db import get_embedding
+    assert get_embedding("nonexistent") is None
+
+
+def test_get_embedding_returns_list_when_found(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = [0.1, 0.2, 0.3]
+    from db import get_embedding
+    assert get_embedding("Black holes") == [0.1, 0.2, 0.3]
+
+
+def test_create_node_accepts_validated_at_and_version(mock_driver):
+    session = _session(mock_driver)
+    from db import create_node
+    create_node(
+        "Black holes", "concept", 0.9, source="ai",
+        validated_at="2026-05-06T12:00:00Z", validator_version="v1",
+    )
+    session.execute_write.assert_called_once()
