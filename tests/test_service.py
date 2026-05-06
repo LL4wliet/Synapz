@@ -1,3 +1,4 @@
+import math
 import pytest
 
 
@@ -6,15 +7,35 @@ def mock_deps(mocker):
     mocker.patch("service.create_node")
     mocker.patch("service.create_relationship")
     mocker.patch("service.get_neighbors", return_value=[])
+    mocker.patch("service.save_embedding")
+    mocker.patch("service.get_embedding", return_value=None)
     mocker.patch(
         "service.generate_related_concepts",
         return_value=[
             {"text": "Event horizon", "type": "concept", "strength": 0.9},
-            {"text": "Singularity", "type": "concept", "strength": 0.85},
+            {"text": "Singularity",   "type": "concept", "strength": 0.85},
             {"text": "Time dilation", "type": "concept", "strength": 0.8},
         ],
     )
 
+    def _validate_passthrough(seed, candidates):
+        return {
+            "accepted": [{**c, "confidence": 0.9} for c in candidates],
+            "rejected": [],
+        }
+    mocker.patch("service.validate_concepts", side_effect=_validate_passthrough)
+
+    def _embed_orthogonal(texts):
+        result = []
+        for i in range(len(texts)):
+            emb = [0.0] * 1536
+            emb[i % 1536] = 1.0
+            result.append(emb)
+        return result
+    mocker.patch("service.embed", side_effect=_embed_orthogonal)
+
+
+# ── existing tests (unchanged) ──────────────────────────────────────────────
 
 def test_process_input_creates_seed_node(mocker):
     mock_create = mocker.patch("service.create_node")
@@ -34,7 +55,7 @@ def test_process_input_filters_low_strength(mocker):
         "service.generate_related_concepts",
         return_value=[
             {"text": "Event horizon", "type": "concept", "strength": 0.9},
-            {"text": "Weak concept", "type": "concept", "strength": 0.3},
+            {"text": "Weak concept",  "type": "concept", "strength": 0.3},
         ],
     )
     from service import process_input
@@ -77,3 +98,102 @@ def test_process_input_skips_ai_when_node_at_max_edges(mocker):
     assert len(result) == 5
     assert all("type" in r for r in result)
     assert all("rel" not in r for r in result)
+
+
+# ── new tests ────────────────────────────────────────────────────────────────
+
+def test_process_input_calls_validate_concepts(mocker):
+    mock_validate = mocker.patch(
+        "service.validate_concepts",
+        side_effect=lambda seed, candidates: {
+            "accepted": [{**c, "confidence": 0.9} for c in candidates],
+            "rejected": [],
+        },
+    )
+    from service import process_input
+    process_input("Black holes")
+    mock_validate.assert_called_once()
+    assert mock_validate.call_args[0][0] == "Black holes"
+
+
+def test_process_input_early_exit_when_all_rejected_by_ai(mocker):
+    mocker.patch(
+        "service.validate_concepts",
+        return_value={"accepted": [], "rejected": [{"text": "Event horizon", "reason": "irrelevant"}]},
+    )
+    from service import process_input
+    assert process_input("Black holes") == []
+
+
+def test_process_input_sorts_by_confidence_desc(mocker):
+    mocker.patch(
+        "service.validate_concepts",
+        return_value={
+            "accepted": [
+                {"text": "Low conf",  "type": "concept", "strength": 0.8, "confidence": 0.5},
+                {"text": "High conf", "type": "concept", "strength": 0.9, "confidence": 0.95},
+            ],
+            "rejected": [],
+        },
+    )
+    from service import process_input
+    results = process_input("Black holes")
+    assert results[0]["text"] == "High conf"
+    assert results[1]["text"] == "Low conf"
+
+
+def test_process_input_semantic_dedup_rejects_similar(mocker):
+    mocker.patch(
+        "service.validate_concepts",
+        return_value={
+            "accepted": [
+                {"text": "Event horizon",     "type": "concept", "strength": 0.9,  "confidence": 0.9},
+                {"text": "Horizon duplicate", "type": "concept", "strength": 0.85, "confidence": 0.85},
+            ],
+            "rejected": [],
+        },
+    )
+    # emb_a = [1, 0, ...]; emb_b has cos(a,b)=0.95 > SIMILARITY_REJECT
+    emb_a = [1.0] + [0.0] * 1535
+    b1 = 0.95
+    emb_b = [b1, math.sqrt(1 - b1 ** 2)] + [0.0] * 1534
+    mocker.patch("service.embed", return_value=[emb_a, emb_b])
+    from service import process_input
+    results = process_input("Black holes")
+    assert len(results) == 1
+    assert results[0]["text"] == "Event horizon"
+
+
+def test_process_input_saves_embeddings_for_accepted(mocker):
+    mock_save = mocker.patch("service.save_embedding")
+    from service import process_input
+    process_input("Black holes")
+    assert mock_save.call_count == 3
+
+
+def test_process_input_early_exit_on_embed_fail(mocker):
+    mocker.patch("service.embed", return_value=[])
+    from service import process_input
+    assert process_input("Black holes") == []
+
+
+def test_process_input_preloads_missing_neighbor_embeddings(mocker):
+    neighbor = {"text": "Gravity", "rel": "RELATES_TO", "strength": 0.8}
+    mocker.patch("service.get_neighbors", return_value=[neighbor])
+    mocker.patch("service.get_embedding", return_value=None)
+    embed_calls = []
+
+    def _track_embed(texts):
+        embed_calls.append(list(texts))
+        return [[0.0] * 1536 for _ in texts]
+
+    mocker.patch("service.embed", side_effect=_track_embed)
+    mock_save = mocker.patch("service.save_embedding")
+
+    from service import process_input
+    process_input("Black holes")
+
+    all_embedded = [t for call in embed_calls for t in call]
+    assert "Gravity" in all_embedded
+    saved_texts = [call[0][0] for call in mock_save.call_args_list]
+    assert "Gravity" in saved_texts

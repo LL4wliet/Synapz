@@ -1,6 +1,23 @@
-from db import create_node, create_relationship, get_neighbors
-from ai import generate_related_concepts
+import logging
+from datetime import datetime, timezone
+
+from db import create_node, create_relationship, get_neighbors, save_embedding, get_embedding
+from ai import generate_related_concepts, validate_concepts, embed, _cosine_similarity
 import config
+
+_logger = logging.getLogger(__name__)
+
+
+def _utcnow_iso8601() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _log_metrics(generated, validated, accepted, rejected_dup, warn_sim, ai_rejected):
+    _logger.info(
+        f"METRICS generated={generated} validated={validated} "
+        f"accepted={accepted} rejected_duplicate={rejected_dup} "
+        f"warn_similar={warn_sim} ai_rejected={ai_rejected}"
+    )
 
 
 def process_input(text: str) -> list[dict]:
@@ -14,23 +31,132 @@ def process_input(text: str) -> list[dict]:
     if len(existing) >= config.MAX_EDGES_PER_NODE:
         return [{"text": n["text"], "type": n["rel"], "strength": n["strength"]} for n in existing]
 
-    concepts = generate_related_concepts(text)
-    results = []
+    # Step 1: Generate
+    raw_concepts = generate_related_concepts(text)
+    generated_count = len(raw_concepts)
 
-    for concept in concepts:
+    # Step 2: Basic filters
+    basic_filtered = []
+    for concept in raw_concepts:
         concept_text = concept.get("text", "").strip()
         concept_type = concept.get("type", "concept")
         strength = float(concept.get("strength", 0.7))
-
         if not concept_text or len(concept_text) > 200:
             continue
         if strength < config.MIN_STRENGTH:
             continue
         if concept_text.lower() == text.lower():
             continue
+        basic_filtered.append({"text": concept_text, "type": concept_type, "strength": strength})
 
-        create_node(concept_text, concept_type, strength, source="ai")
-        create_relationship(text, concept_text, "RELATES_TO", strength)
-        results.append({"text": concept_text, "type": concept_type, "strength": strength})
+    validated_count = len(basic_filtered)
+    if not basic_filtered:
+        _log_metrics(generated_count, validated_count, 0, 0, 0, 0)
+        return []
 
-    return results
+    # Step 3: AI validation
+    validation_result = validate_concepts(text, basic_filtered)
+    accepted_by_ai = validation_result["accepted"]
+    rejected_by_ai = validation_result["rejected"]
+    ai_rejected_count = len(rejected_by_ai)
+
+    for r in rejected_by_ai:
+        prefix = "REJECT_VAGUE" if r.get("reason") == "vague" else "REJECT_IRRELEVANT"
+        _logger.info(f"{prefix}: '{r['text']}'")
+
+    if not accepted_by_ai:
+        _logger.info("EARLY_EXIT: 0 candidates after validation")
+        _log_metrics(generated_count, validated_count, 0, 0, 0, ai_rejected_count)
+        return []
+
+    # Step 4: Deterministic sort — highest confidence first, alpha tie-break
+    accepted_by_ai.sort(key=lambda x: (-x["confidence"], x["text"].lower()))
+
+    # Step 5: Preload neighbor embeddings in one batch
+    neighbor_texts = [n["text"] for n in existing]
+    neighbor_emb_map: dict[str, list[float]] = {}
+    for t in neighbor_texts:
+        cached = get_embedding(t)
+        if cached is not None:
+            neighbor_emb_map[t] = cached
+
+    missing = [t for t in neighbor_texts if t not in neighbor_emb_map]
+    if missing:
+        missing_embs = embed(missing)
+        for t, emb_vec in zip(missing, missing_embs):
+            neighbor_emb_map[t] = emb_vec
+            save_embedding(t, emb_vec)
+
+    refs_texts: list[str] = list(neighbor_emb_map.keys())
+    refs_embeddings: list[list[float]] = [neighbor_emb_map[t] for t in refs_texts]
+
+    # Step 6: Batch embed candidates + integrity guard
+    candidate_texts = [c["text"] for c in accepted_by_ai]
+    candidate_embeddings = embed(candidate_texts)
+
+    if not candidate_embeddings:
+        _logger.error("EMBED_FAIL: candidates")
+        _log_metrics(generated_count, validated_count, 0, 0, 0, ai_rejected_count)
+        return []
+
+    valid_candidates, valid_embeddings = [], []
+    for concept, emb_vec in zip(accepted_by_ai, candidate_embeddings):
+        if len(emb_vec) != config.EMBEDDING_DIM:
+            _logger.warning(
+                f"EMBED_DIM_MISMATCH: '{concept['text']}' "
+                f"got {len(emb_vec)}, expected {config.EMBEDDING_DIM}"
+            )
+            continue
+        valid_candidates.append(concept)
+        valid_embeddings.append(emb_vec)
+
+    # Step 7: Sequential dedup
+    accepted_so_far: list[tuple[dict, list[float]]] = []
+    rejected_duplicate_count = 0
+    warn_similar_count = 0
+
+    for concept, emb_vec in zip(valid_candidates, valid_embeddings):
+        cur_refs_emb = refs_embeddings + [e for _, e in accepted_so_far]
+        cur_refs_txt = refs_texts + [c["text"] for c, _ in accepted_so_far]
+
+        if not cur_refs_emb:
+            sim, matched = 0.0, None
+        else:
+            sims = [_cosine_similarity(emb_vec, r) for r in cur_refs_emb]
+            idx = sims.index(max(sims))
+            sim = sims[idx]
+            matched = cur_refs_txt[idx]
+
+        if sim > config.SIMILARITY_REJECT:
+            _logger.info(f"REJECT_DUPLICATE: '{concept['text']}' ~ '{matched}' (sim={sim:.2f})")
+            rejected_duplicate_count += 1
+            continue
+        elif sim > config.SIMILARITY_WARN:
+            _logger.info(f"WARN_SIMILAR: '{concept['text']}' ~ '{matched}' (sim={sim:.2f})")
+            warn_similar_count += 1
+        else:
+            _logger.info(f"ACCEPT: '{concept['text']}'")
+
+        accepted_so_far.append((concept, emb_vec))
+
+    accepted_count = len(accepted_so_far)
+
+    # Step 8: Store
+    validated_at = _utcnow_iso8601()
+    for concept, emb_vec in accepted_so_far:
+        create_node(
+            concept["text"], concept["type"], concept["confidence"],
+            source="ai",
+            validated_at=validated_at,
+            validator_version=config.VALIDATOR_VERSION,
+        )
+        save_embedding(concept["text"], emb_vec)
+        create_relationship(text, concept["text"], "RELATES_TO", concept["strength"])
+        _logger.info(f"STORED: '{concept['text']}'")
+
+    _log_metrics(
+        generated_count, validated_count, accepted_count,
+        rejected_duplicate_count, warn_similar_count, ai_rejected_count,
+    )
+
+    return [c for c, _ in accepted_so_far]
