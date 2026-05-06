@@ -1,7 +1,13 @@
 import logging
 from datetime import datetime, timezone
 
-from db import create_node, create_relationship, get_neighbors, save_embedding, get_embedding
+from math import log
+
+from db import (
+    create_node, create_relationship, get_neighbors,
+    save_embedding, get_embedding,
+    increment_usage, get_connectivity, update_expansion_score,
+)
 from ai import generate_related_concepts, validate_concepts, embed, _cosine_similarity
 import config
 
@@ -20,12 +26,22 @@ def _log_metrics(generated, validated, accepted, rejected_dup, warn_sim, ai_reje
     )
 
 
+def compute_expansion_score(confidence: float, usage_count: int, connectivity: int) -> float:
+    return (
+        0.6 * confidence +
+        0.3 * log(1 + usage_count) +
+        0.1 * connectivity
+    )
+
+
 def process_input(text: str) -> list[dict]:
     text = text.strip()
     if not text or len(text) > 200:
         raise ValueError("Input must be 1–200 characters")
 
     create_node(text, "concept", 0.95, source="user")
+    seed_usage = increment_usage(text)
+    _logger.info(f"USAGE_INCREMENT: node='{text}' usage={seed_usage}")
 
     existing = get_neighbors(text)
     if len(existing) >= config.MAX_EDGES_PER_NODE:
@@ -167,6 +183,15 @@ def process_input(text: str) -> list[dict]:
         save_embedding(concept["text"], emb_vec)
         create_relationship(text, concept["text"], "RELATES_TO", concept["strength"])
         _logger.info(f"STORED: '{concept['text']}'")
+        node_connectivity = get_connectivity(concept["text"])
+        node_score = compute_expansion_score(concept["confidence"], 0, node_connectivity)
+        update_expansion_score(concept["text"], node_score)
+        _logger.info(f"SCORE_UPDATE: node='{concept['text']}' score={node_score:.4f} connectivity={node_connectivity}")
+
+    seed_connectivity = get_connectivity(text)
+    seed_score = compute_expansion_score(0.95, seed_usage, seed_connectivity)
+    update_expansion_score(text, seed_score)
+    _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
 
     _log_metrics(
         generated_count, validated_count, accepted_count,

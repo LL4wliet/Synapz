@@ -9,6 +9,9 @@ def mock_deps(mocker):
     mocker.patch("service.get_neighbors", return_value=[])
     mocker.patch("service.save_embedding")
     mocker.patch("service.get_embedding", return_value=None)
+    mocker.patch("service.increment_usage", return_value=1)
+    mocker.patch("service.get_connectivity", return_value=2)
+    mocker.patch("service.update_expansion_score")
     mocker.patch(
         "service.generate_related_concepts",
         return_value=[
@@ -197,3 +200,20 @@ def test_process_input_preloads_missing_neighbor_embeddings(mocker):
     assert "Gravity" in all_embedded
     saved_texts = [call[0][0] for call in mock_save.call_args_list]
     assert "Gravity" in saved_texts
+
+
+def test_process_input_calls_increment_usage_with_seed(mocker):
+    mock_inc = mocker.patch("service.increment_usage", return_value=1)
+    from service import process_input
+    process_input("Black holes")
+    mock_inc.assert_called_once_with("Black holes")
+
+
+def test_process_input_updates_expansion_score_for_seed_and_accepted(mocker):
+    mock_update = mocker.patch("service.update_expansion_score")
+    from service import process_input
+    process_input("Black holes")
+    # seed (1) + 3 accepted concepts = 4 total score updates
+    assert mock_update.call_count == 4
+    updated_texts = [call[0][0] for call in mock_update.call_args_list]
+    assert "Black holes" in updated_texts
