@@ -95,12 +95,15 @@ def test_process_input_skips_ai_when_node_at_max_edges(mocker):
     existing = [{"text": f"n{i}", "rel": "RELATES_TO", "strength": 0.8} for i in range(5)]
     mocker.patch("service.get_neighbors", return_value=existing)
     mock_ai = mocker.patch("service.generate_related_concepts")
+    mock_update = mocker.patch("service.update_expansion_score")
     from service import process_input
     result = process_input("Black holes")
     mock_ai.assert_not_called()
     assert len(result) == 5
     assert all("type" in r for r in result)
     assert all("rel" not in r for r in result)
+    mock_update.assert_called_once()
+    assert mock_update.call_args[0][0] == "Black holes"
 
 
 # ── new tests ────────────────────────────────────────────────────────────────
@@ -217,3 +220,12 @@ def test_process_input_updates_expansion_score_for_seed_and_accepted(mocker):
     assert mock_update.call_count == 4
     updated_texts = [call[0][0] for call in mock_update.call_args_list]
     assert "Black holes" in updated_texts
+
+
+def test_compute_expansion_score_formula():
+    import math
+    import pytest
+    from service import compute_expansion_score
+    score = compute_expansion_score(confidence=0.8, usage_count=4, connectivity=3)
+    expected = 0.6 * 0.8 + 0.3 * math.log(5) + 0.1 * 3
+    assert score == pytest.approx(expected)

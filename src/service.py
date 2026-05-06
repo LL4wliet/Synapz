@@ -39,12 +39,16 @@ def process_input(text: str) -> list[dict]:
     if not text or len(text) > 200:
         raise ValueError("Input must be 1–200 characters")
 
-    create_node(text, "concept", 0.95, source="user")
+    create_node(text, "concept", config.SEED_CONFIDENCE, source="user")
     seed_usage = increment_usage(text)
     _logger.info(f"USAGE_INCREMENT: node='{text}' usage={seed_usage}")
 
     existing = get_neighbors(text)
     if len(existing) >= config.MAX_EDGES_PER_NODE:
+        seed_connectivity = get_connectivity(text)
+        seed_score = compute_expansion_score(config.SEED_CONFIDENCE, seed_usage, seed_connectivity)
+        update_expansion_score(text, seed_score)
+        _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
         return [{"text": n["text"], "type": n["rel"], "strength": n["strength"]} for n in existing]
 
     # Step 1: Generate
@@ -189,7 +193,7 @@ def process_input(text: str) -> list[dict]:
         _logger.info(f"SCORE_UPDATE: node='{concept['text']}' score={node_score:.4f} connectivity={node_connectivity}")
 
     seed_connectivity = get_connectivity(text)
-    seed_score = compute_expansion_score(0.95, seed_usage, seed_connectivity)
+    seed_score = compute_expansion_score(config.SEED_CONFIDENCE, seed_usage, seed_connectivity)
     update_expansion_score(text, seed_score)
     _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
 
