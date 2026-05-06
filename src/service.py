@@ -7,6 +7,7 @@ from db import (
     create_node, create_relationship, get_neighbors,
     save_embedding, get_embedding,
     increment_usage, get_connectivity, update_expansion_score,
+    get_neighbor_confidences, update_confidence,
 )
 from ai import generate_related_concepts, validate_concepts, embed, _cosine_similarity
 import config
@@ -196,6 +197,22 @@ def process_input(text: str) -> list[dict]:
     seed_score = compute_expansion_score(config.SEED_CONFIDENCE, seed_usage, seed_connectivity)
     update_expansion_score(text, seed_score)
     _logger.info(f"SCORE_UPDATE: node='{text}' score={seed_score:.4f} connectivity={seed_connectivity}")
+
+    # Step 9: Dynamic confidence update
+    nodes_to_update = [(text, config.SEED_CONFIDENCE)] + [
+        (concept["text"], concept["confidence"]) for concept, _ in accepted_so_far
+    ]
+    for node_text, base_conf in nodes_to_update:
+        neighbor_confidences = get_neighbor_confidences(node_text)
+        if not neighbor_confidences:
+            continue
+        avg_conf = sum(neighbor_confidences) / len(neighbor_confidences)
+        new_conf = min(1.0, base_conf + 0.1 * avg_conf)
+        update_confidence(node_text, new_conf)
+        _logger.info(
+            f"CONF_UPDATE: node='{node_text}' old={base_conf:.4f} "
+            f"new={new_conf:.4f} neighbors={len(neighbor_confidences)}"
+        )
 
     _log_metrics(
         generated_count, validated_count, accepted_count,

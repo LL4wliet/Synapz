@@ -12,6 +12,8 @@ def mock_deps(mocker):
     mocker.patch("service.increment_usage", return_value=1)
     mocker.patch("service.get_connectivity", return_value=2)
     mocker.patch("service.update_expansion_score")
+    mocker.patch("service.get_neighbor_confidences", return_value=[0.8, 0.9])
+    mocker.patch("service.update_confidence")
     mocker.patch(
         "service.generate_related_concepts",
         return_value=[
@@ -229,3 +231,44 @@ def test_compute_expansion_score_formula():
     score = compute_expansion_score(confidence=0.8, usage_count=4, connectivity=3)
     expected = 0.6 * 0.8 + 0.3 * math.log(5) + 0.1 * 3
     assert score == pytest.approx(expected)
+
+
+def test_process_input_calls_update_confidence_for_accepted_nodes(mocker):
+    mock_update_conf = mocker.patch("service.update_confidence")
+    from service import process_input
+    process_input("Black holes")
+    # seed (1) + 3 accepted = 4 calls
+    assert mock_update_conf.call_count == 4
+    updated_texts = [call[0][0] for call in mock_update_conf.call_args_list]
+    assert "Black holes" in updated_texts
+
+
+def test_process_input_skips_confidence_update_when_no_neighbors(mocker):
+    mocker.patch("service.get_neighbor_confidences", return_value=[])
+    mock_update_conf = mocker.patch("service.update_confidence")
+    from service import process_input
+    process_input("Black holes")
+    mock_update_conf.assert_not_called()
+
+
+def test_process_input_confidence_capped_at_one(mocker):
+    mocker.patch("service.get_neighbor_confidences", return_value=[1.0, 1.0])
+    mock_update_conf = mocker.patch("service.update_confidence")
+    from service import process_input
+    process_input("Black holes")
+    for call in mock_update_conf.call_args_list:
+        new_conf = call[0][1]
+        assert new_conf <= 1.0
+
+
+def test_process_input_confidence_increases_with_high_confidence_neighbors(mocker):
+    mocker.patch("service.get_neighbor_confidences", return_value=[1.0])
+    mock_update_conf = mocker.patch("service.update_confidence")
+    from service import process_input
+    process_input("Black holes")
+    # base_conf for accepted nodes = 0.9 (autouse validate passthrough sets confidence=0.9)
+    # new_conf = min(1.0, 0.9 + 0.1 * 1.0) = 1.0
+    for call in mock_update_conf.call_args_list:
+        node_text, new_conf = call[0]
+        if node_text != "Black holes":
+            assert new_conf == pytest.approx(min(1.0, 0.9 + 0.1 * 1.0))
