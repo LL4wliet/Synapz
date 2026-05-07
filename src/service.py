@@ -15,6 +15,7 @@ from ai import generate_related_concepts, validate_concepts, embed, _cosine_simi
 import config
 
 _logger = logging.getLogger(__name__)
+_CONTRADICTION_SCORE_PENALTY = 0.5
 
 
 def _utcnow_iso8601() -> str:
@@ -251,22 +252,19 @@ def process_input(text: str) -> list[dict]:
     return [c for c, _ in accepted_so_far]
 
 
-_CONTRADICTION_SCORE_PENALTY = 0.5
-
-
 def answer_query(query: str) -> dict:
     query = query.strip()
+    if not query:
+        raise ValueError("Query must be non-empty")
 
     if find_node(query) is None:
-        summary = summarize_reasoning([f"Direct query: {query}"])
         _logger.info(f"REASONING: query='{query}' paths=0 selected=0")
-        return {"query": query, "paths": [], "summary": summary}
+        return {"query": query, "paths": [], "summary": ""}
 
     raw_paths = get_reasoning_paths(query, depth=2)
     if not raw_paths:
-        summary = summarize_reasoning([f"Direct query: {query}"])
         _logger.info(f"REASONING: query='{query}' paths=0 selected=0")
-        return {"query": query, "paths": [], "summary": summary}
+        return {"query": query, "paths": [], "summary": ""}
 
     scored = []
     for path in raw_paths:

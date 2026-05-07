@@ -401,20 +401,20 @@ def test_answer_query_lowers_score_for_contradiction_path(mocker):
 
 def test_answer_query_fallback_when_node_missing(mocker):
     mocker.patch("service.find_node", return_value=None)
-    mock_summarize = mocker.patch("service.summarize_reasoning", return_value="fallback summary")
+    mock_summarize = mocker.patch("service.summarize_reasoning", return_value="")
     from service import answer_query
     result = answer_query("Unknown concept")
     assert result["query"] == "Unknown concept"
     assert result["paths"] == []
-    assert result["summary"] == "fallback summary"
-    mock_summarize.assert_called_once()
+    assert result["summary"] == ""
+    mock_summarize.assert_not_called()
 
 
 def test_answer_query_fallback_when_no_paths(mocker):
     mocker.patch("service.get_reasoning_paths", return_value=[])
-    mock_summarize = mocker.patch("service.summarize_reasoning", return_value="fallback")
+    mock_summarize = mocker.patch("service.summarize_reasoning", return_value="")
     from service import answer_query
     result = answer_query("Black holes")
     assert result["paths"] == []
-    assert result["summary"] == "fallback"
-    mock_summarize.assert_called_once()
+    assert result["summary"] == ""
+    mock_summarize.assert_not_called()
