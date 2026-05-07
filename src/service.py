@@ -261,7 +261,7 @@ def answer_query(query: str) -> dict:
         _logger.info(f"REASONING: query='{query}' paths=0 selected=0")
         return {"query": query, "paths": [], "summary": ""}
 
-    raw_paths = get_reasoning_paths(query, depth=2)
+    raw_paths = get_reasoning_paths(query)
     if not raw_paths:
         _logger.info(f"REASONING: query='{query}' paths=0 selected=0")
         return {"query": query, "paths": [], "summary": ""}

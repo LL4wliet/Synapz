@@ -262,7 +262,7 @@ def _get_node_confidence_tx(tx, text):
     return 0.0
 
 
-def get_reasoning_paths(seed: str, depth: int = 2) -> list[dict]:
+def get_reasoning_paths(seed: str) -> list[dict]:
     with get_driver().session() as session:
         return session.execute_read(_get_reasoning_paths_tx, seed)
 

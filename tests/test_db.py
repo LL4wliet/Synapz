@@ -217,3 +217,5 @@ def test_get_reasoning_paths_tx_parses_records():
     cypher = mock_tx.run.call_args[0][0]
     assert "MATCH path =" in cypher
     assert "LIMIT" in cypher
+    assert "WHERE b <> a" in cypher
+    assert "ORDER BY" in cypher
