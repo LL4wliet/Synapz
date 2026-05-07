@@ -198,3 +198,22 @@ def test_get_reasoning_paths_returns_empty_when_no_paths(mock_driver):
     from db import get_reasoning_paths
     result = get_reasoning_paths("Unknown concept")
     assert result == []
+
+
+def test_get_reasoning_paths_tx_parses_records():
+    from db import _get_reasoning_paths_tx
+    mock_tx = MagicMock()
+    mock_node_a = {"text": "Black holes", "confidence": 0.95, "expansion_score": 1.2}
+    mock_node_b = {"text": "Event horizon", "confidence": 0.9, "expansion_score": 0.8}
+    mock_rel = MagicMock()
+    mock_rel.type = "RELATES_TO"
+    mock_tx.run.return_value = [
+        {"nodes": [mock_node_a, mock_node_b], "rels": [mock_rel]}
+    ]
+    result = _get_reasoning_paths_tx(mock_tx, "Black holes")
+    assert result[0]["nodes"] == ["Black holes", "Event horizon"]
+    assert result[0]["relations"] == ["RELATES_TO"]
+    assert result[0]["node_confidences"] == [0.95, 0.9]
+    cypher = mock_tx.run.call_args[0][0]
+    assert "MATCH path =" in cypher
+    assert "LIMIT" in cypher

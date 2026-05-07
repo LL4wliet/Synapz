@@ -270,7 +270,9 @@ def get_reasoning_paths(seed: str, depth: int = 2) -> list[dict]:
 def _get_reasoning_paths_tx(tx, seed):
     result = tx.run(
         "MATCH path = (a:Idea {text: $seed})-[r*1..2]-(b) "
+        "WHERE b <> a "
         "RETURN nodes(path) AS nodes, relationships(path) AS rels "
+        "ORDER BY length(path), b.expansion_score DESC, b.text "
         "LIMIT 20",
         seed=seed,
     )
