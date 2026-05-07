@@ -206,3 +206,24 @@ def test_detect_contradictions_deduplicates_pairs(mock_openai):
         ["Singularity"],
     )
     assert len(result) == 1
+
+
+def test_summarize_reasoning_returns_string(mock_openai):
+    mock_openai.chat.completions.create.return_value.choices[0].message.content = "Black holes warp spacetime."
+    from ai import summarize_reasoning
+    result = summarize_reasoning(["Black holes → Event horizon"])
+    assert result == "Black holes warp spacetime."
+
+
+def test_summarize_reasoning_empty_returns_empty(mock_openai):
+    from ai import summarize_reasoning
+    result = summarize_reasoning([])
+    assert result == ""
+    mock_openai.chat.completions.create.assert_not_called()
+
+
+def test_summarize_reasoning_handles_api_error(mock_openai):
+    mock_openai.chat.completions.create.side_effect = Exception("API error")
+    from ai import summarize_reasoning
+    result = summarize_reasoning(["Black holes → Event horizon"])
+    assert result == ""

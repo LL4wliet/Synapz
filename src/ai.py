@@ -56,6 +56,15 @@ Candidates:
 Existing:
 {existing}"""
 
+_SUMMARY_PROMPT = """You are a reasoning assistant.
+
+Given the following reasoning paths, produce a clear and concise explanation.
+
+Paths:
+{paths}
+
+Explain the idea step by step in simple terms."""
+
 
 def get_client() -> OpenAI:
     global _client
@@ -179,3 +188,22 @@ def detect_contradictions(
         result.append((a, b))
 
     return result
+
+
+def summarize_reasoning(paths: list[str]) -> str:
+    if not paths:
+        return ""
+
+    paths_text = "\n".join(f"- {p}" for p in paths)
+    prompt = _SUMMARY_PROMPT.format(paths=paths_text)
+
+    try:
+        response = get_client().chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+        )
+        return response.choices[0].message.content.strip()
+    except Exception as e:
+        _logger.error(f"SUMMARIZE_FAIL: {e}")
+        return ""
