@@ -260,3 +260,28 @@ def _get_node_confidence_tx(tx, text):
     if record and record["confidence"] is not None:
         return float(record["confidence"])
     return 0.0
+
+
+def get_reasoning_paths(seed: str, depth: int = 2) -> list[dict]:
+    with get_driver().session() as session:
+        return session.execute_read(_get_reasoning_paths_tx, seed)
+
+
+def _get_reasoning_paths_tx(tx, seed):
+    result = tx.run(
+        "MATCH path = (a:Idea {text: $seed})-[r*1..2]-(b) "
+        "RETURN nodes(path) AS nodes, relationships(path) AS rels "
+        "LIMIT 20",
+        seed=seed,
+    )
+    paths = []
+    for record in result:
+        nodes = record["nodes"]
+        rels = record["rels"]
+        paths.append({
+            "nodes": [n["text"] for n in nodes],
+            "relations": [r.type for r in rels],
+            "node_confidences": [float(n["confidence"] or 0.0) for n in nodes],
+            "node_expansion_scores": [float(n["expansion_score"] or 0.0) for n in nodes],
+        })
+    return paths

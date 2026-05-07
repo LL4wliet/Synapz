@@ -172,3 +172,29 @@ def test_get_node_confidence_returns_zero_when_missing(mock_driver):
     session.execute_read.return_value = None
     from db import get_node_confidence
     assert get_node_confidence("nonexistent") == 0.0
+
+
+def test_get_reasoning_paths_returns_paths(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = [
+        {
+            "nodes": ["Black holes", "Event horizon"],
+            "relations": ["RELATES_TO"],
+            "node_confidences": [0.95, 0.9],
+            "node_expansion_scores": [1.2, 0.8],
+        }
+    ]
+    from db import get_reasoning_paths
+    result = get_reasoning_paths("Black holes")
+    assert len(result) == 1
+    assert result[0]["nodes"] == ["Black holes", "Event horizon"]
+    assert result[0]["relations"] == ["RELATES_TO"]
+    assert result[0]["node_confidences"] == [0.95, 0.9]
+
+
+def test_get_reasoning_paths_returns_empty_when_no_paths(mock_driver):
+    session = _session(mock_driver)
+    session.execute_read.return_value = []
+    from db import get_reasoning_paths
+    result = get_reasoning_paths("Unknown concept")
+    assert result == []
