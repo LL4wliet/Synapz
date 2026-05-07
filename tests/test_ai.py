@@ -227,3 +227,19 @@ def test_summarize_reasoning_handles_api_error(mock_openai):
     from ai import summarize_reasoning
     result = summarize_reasoning(["Black holes → Event horizon"])
     assert result == ""
+
+
+def test_summarize_reasoning_handles_none_content(mock_openai):
+    mock_openai.chat.completions.create.return_value.choices[0].message.content = None
+    from ai import summarize_reasoning
+    result = summarize_reasoning(["Black holes → Event horizon"])
+    assert result == ""
+    mock_openai.chat.completions.create.assert_called_once()
+
+
+def test_summarize_reasoning_passes_paths_in_prompt(mock_openai):
+    mock_openai.chat.completions.create.return_value.choices[0].message.content = "summary"
+    from ai import summarize_reasoning
+    summarize_reasoning(["Black holes → Event horizon"])
+    call_kwargs = mock_openai.chat.completions.create.call_args[1]
+    assert "Black holes → Event horizon" in call_kwargs["messages"][0]["content"]

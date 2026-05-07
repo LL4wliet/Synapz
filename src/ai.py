@@ -194,7 +194,7 @@ def summarize_reasoning(paths: list[str]) -> str:
     if not paths:
         return ""
 
-    paths_text = "\n".join(f"- {p}" for p in paths)
+    paths_text = "\n".join(f"- {p.replace('{', '{{').replace('}', '}}')}" for p in paths)
     prompt = _SUMMARY_PROMPT.format(paths=paths_text)
 
     try:
@@ -203,7 +203,8 @@ def summarize_reasoning(paths: list[str]) -> str:
             messages=[{"role": "user", "content": prompt}],
             temperature=0.3,
         )
-        return response.choices[0].message.content.strip()
+        content = response.choices[0].message.content
+        return content.strip() if content else ""
     except Exception as e:
         _logger.error(f"SUMMARIZE_FAIL: {e}")
         return ""
