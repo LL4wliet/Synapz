@@ -9,8 +9,9 @@ from db import (
     increment_usage, get_connectivity, update_expansion_score,
     get_neighbor_confidences, update_confidence,
     create_contradiction, get_node_confidence,
+    find_node, get_reasoning_paths,
 )
-from ai import generate_related_concepts, validate_concepts, embed, _cosine_similarity, detect_contradictions
+from ai import generate_related_concepts, validate_concepts, embed, _cosine_similarity, detect_contradictions, summarize_reasoning
 import config
 
 _logger = logging.getLogger(__name__)
@@ -248,3 +249,47 @@ def process_input(text: str) -> list[dict]:
     )
 
     return [c for c, _ in accepted_so_far]
+
+
+_CONTRADICTION_SCORE_PENALTY = 0.5
+
+
+def answer_query(query: str) -> dict:
+    query = query.strip()
+
+    if find_node(query) is None:
+        summary = summarize_reasoning([f"Direct query: {query}"])
+        _logger.info(f"REASONING: query='{query}' paths=0 selected=0")
+        return {"query": query, "paths": [], "summary": summary}
+
+    raw_paths = get_reasoning_paths(query, depth=2)
+    if not raw_paths:
+        summary = summarize_reasoning([f"Direct query: {query}"])
+        _logger.info(f"REASONING: query='{query}' paths=0 selected=0")
+        return {"query": query, "paths": [], "summary": summary}
+
+    scored = []
+    for path in raw_paths:
+        confs = path["node_confidences"]
+        exp_scores = path["node_expansion_scores"]
+        avg_conf = sum(confs) / len(confs) if confs else 0.0
+        avg_exp = sum(exp_scores) / len(exp_scores) if exp_scores else 0.0
+        base_score = avg_conf + avg_exp
+        has_contradiction = "CONTRADICTS" in path["relations"]
+        final_score = base_score * _CONTRADICTION_SCORE_PENALTY if has_contradiction else base_score
+        scored.append((path, final_score, has_contradiction))
+
+    scored.sort(key=lambda x: -x[1])
+    top = scored[:5]
+
+    traces = []
+    for path, _, has_contradiction in top:
+        trace = " → ".join(path["nodes"])
+        if has_contradiction:
+            trace += " [CONTRADICTS]"
+        traces.append(trace)
+
+    summary = summarize_reasoning(traces)
+    _logger.info(f"REASONING: query='{query}' paths={len(raw_paths)} selected={len(top)}")
+
+    return {"query": query, "paths": traces, "summary": summary}

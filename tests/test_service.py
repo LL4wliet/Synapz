@@ -17,6 +17,9 @@ def mock_deps(mocker):
     mocker.patch("service.detect_contradictions", return_value=[])
     mocker.patch("service.create_contradiction")
     mocker.patch("service.get_node_confidence", return_value=0.9)
+    mocker.patch("service.find_node", return_value={"text": "Black holes", "confidence": 0.95})
+    mocker.patch("service.get_reasoning_paths", return_value=[])
+    mocker.patch("service.summarize_reasoning", return_value="")
     mocker.patch(
         "service.generate_related_concepts",
         return_value=[
@@ -330,3 +333,88 @@ def test_process_input_no_contradiction_detection_on_early_exit(mocker):
     from service import process_input
     process_input("Black holes")
     mock_detect.assert_not_called()
+
+
+def test_answer_query_calls_get_reasoning_paths(mocker):
+    mocker.patch("service.get_reasoning_paths", return_value=[
+        {
+            "nodes": ["Black holes", "Event horizon"],
+            "relations": ["RELATES_TO"],
+            "node_confidences": [0.95, 0.9],
+            "node_expansion_scores": [1.2, 0.8],
+        }
+    ])
+    mocker.patch("service.summarize_reasoning", return_value="summary text")
+    from service import answer_query
+    result = answer_query("Black holes")
+    assert result["query"] == "Black holes"
+    assert result["paths"] == ["Black holes → Event horizon"]
+    assert result["summary"] == "summary text"
+
+
+def test_answer_query_scores_higher_confidence_paths_first(mocker):
+    mocker.patch("service.get_reasoning_paths", return_value=[
+        {
+            "nodes": ["A", "C"],
+            "relations": ["RELATES_TO"],
+            "node_confidences": [0.5, 0.4],
+            "node_expansion_scores": [0.2, 0.1],
+        },
+        {
+            "nodes": ["A", "B"],
+            "relations": ["RELATES_TO"],
+            "node_confidences": [0.9, 0.8],
+            "node_expansion_scores": [2.0, 1.0],
+        },
+    ])
+    mocker.patch("service.summarize_reasoning", return_value="")
+    from service import answer_query
+    result = answer_query("A")
+    assert result["paths"][0] == "A → B"
+    assert result["paths"][1] == "A → C"
+
+
+def test_answer_query_lowers_score_for_contradiction_path(mocker):
+    mocker.patch("service.get_reasoning_paths", return_value=[
+        {
+            "nodes": ["A", "B"],
+            "relations": ["CONTRADICTS"],
+            "node_confidences": [0.8, 0.8],
+            "node_expansion_scores": [1.0, 1.0],
+        },
+        {
+            "nodes": ["A", "C"],
+            "relations": ["RELATES_TO"],
+            "node_confidences": [0.6, 0.6],
+            "node_expansion_scores": [0.7, 0.7],
+        },
+    ])
+    mocker.patch("service.summarize_reasoning", return_value="")
+    from service import answer_query
+    result = answer_query("A")
+    # A→B: base = 0.8 + 1.0 = 1.8, penalized = 0.9
+    # A→C: base = 0.6 + 0.7 = 1.3, no penalty
+    # A→C ranks first (1.3 > 0.9)
+    assert result["paths"][0] == "A → C"
+    assert "A → B [CONTRADICTS]" in result["paths"]
+
+
+def test_answer_query_fallback_when_node_missing(mocker):
+    mocker.patch("service.find_node", return_value=None)
+    mock_summarize = mocker.patch("service.summarize_reasoning", return_value="fallback summary")
+    from service import answer_query
+    result = answer_query("Unknown concept")
+    assert result["query"] == "Unknown concept"
+    assert result["paths"] == []
+    assert result["summary"] == "fallback summary"
+    mock_summarize.assert_called_once()
+
+
+def test_answer_query_fallback_when_no_paths(mocker):
+    mocker.patch("service.get_reasoning_paths", return_value=[])
+    mock_summarize = mocker.patch("service.summarize_reasoning", return_value="fallback")
+    from service import answer_query
+    result = answer_query("Black holes")
+    assert result["paths"] == []
+    assert result["summary"] == "fallback"
+    mock_summarize.assert_called_once()
